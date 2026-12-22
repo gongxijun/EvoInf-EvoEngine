@@ -4,7 +4,7 @@
   <img src="./assets/EvoEngine.svg" width="360" alt="EvoInf · EvoEngine" />
 </h1>
 
-<p><b>一个模型，一套推理引擎。</b></p>
+<p><b>一个模型，一套推理引擎 —— 面向推理引擎的上游优化孵化器（Optimization Foundry）。</b></p>
 
 <p>
 <a href="https://arxiv.org/abs/2611.37129"><img src="https://img.shields.io/badge/arXiv-2611.37129-b31b1b.svg" alt="arXiv:2611.37129"></a>
@@ -28,10 +28,10 @@
 
 </div>
 
-**EvoEngine 帮助编程智能体针对指定的模型、设备和负载优化推理性能。**
-智能体在一套精简而完整的引擎中分析前向计算、缓存操作和生成循环，每次解决一个瓶颈。
-独立的验证程序对照固定的参考实现检查输出质量，并测量整个请求的耗时。
-你可以直接运行优化后的引擎，也可以[把优化移植到现有推理框架](docs/PORT-AN-OPTIMIZATION.md)。
+**EvoEngine 是面向编程智能体的上游推理优化孵化器（Optimization Foundry）。**
+它把单个模型、设备与负载隔离在极简而完整的引擎沙盒中，让智能体可以直接看清完整的前向计算、缓存操作与生成循环，而不必在庞杂的多后端服务化框架里摸索。
+独立的只读验收面会对照固定参考实现检查正确性，并做配对端到端计时。
+经过验证的优化路径既可以直接作为独立引擎部署，也可以以 [上游 PR 形式反哺](docs/PORT-AN-OPTIMIZATION.md)给 [ApxInf](https://github.com/infinigence/ApxInf)、vLLM、SGLang 等成熟开源推理引擎，或移植到自定义运行时——用极简沙盒承接 Agent 探索复杂度，用成熟引擎承接生产级多后端维护与服务化能力。
 
 [支持的目标](#支持的目标)覆盖语言生成、多模态预测、音视频生成、机器人控制和世界模型仿真，涉及 Apple Silicon、NVIDIA GPU 和 Jetson 设备。
 
@@ -49,23 +49,37 @@ EvoEngine 在 [DAI ’26 论文](https://arxiv.org/abs/2611.37129)中使用原�
 
 ## 工作原理
 
+<p align="center">
+  <img src="docs/assets/evoengine-foundry.png" width="100%" alt="EvoEngine 优化孵化器架构：独立目标沙盒与隔离 worktree 中的 Manager/Worker 闭环协作，经只读验收面依次完成 guard、正确性、负对照与独立重跑后，按需交付为独立引擎、上游推理引擎 PR（ApxInf/vLLM/SGLang）或自定义运行时，并将验证结论沉淀至 recipes/。">
+</p>
+
 <details>
-<summary>为什么先把单个模型的执行路径独立出来？</summary>
+<summary>原始论文示意图（单模型隔离动机与控制面流程）</summary>
 
 <img src="docs/assets/enginetailor-overview.png" width="100%" alt="单个模型的前向计算、缓存和生成循环可以放在一起分析。">
 
-</details>
+<img src="docs/assets/enginetailor-architecture.png" width="100%" alt="Manager Agent 向隔离 worktree 中的 Worker Agent 派发有界任务；修改排队进入受保护的验收面，依次经过 guard、正确性、重跑和接纳，结果为 ADMIT、REJECT 或 STOP；结论沉淀到共享底座。">
 
-<p align="center">
-  <img src="docs/assets/enginetailor-architecture.png" width="100%" alt="Manager Agent 向隔离 worktree 中的 Worker Agent 派发有界任务；修改排队进入受保护的验收面，依次经过 guard、正确性、重跑和接纳，结果为 ADMIT、REJECT 或 STOP；结论沉淀到共享底座。">
-</p>
+</details>
 
 1. 固定负载、正确性检查、性能门槛和预算。
 2. Manager 分析当前引擎的性能，把不同瓶颈分给独立的 Worker。
 3. 验证程序检查正确性并独立复测。达到预设性能目标的改动可记为 `WIN`，通过独立配对测量确认有稳定收益的改动可记为 `ENABLE`。两者都必须通过全部验收检查。
 4. 每次合入后，其余候选都要基于新版本重新验证。项目记录每次尝试的结果及适用条件。
+5. 参考[跨引擎移植指南](docs/PORT-AN-OPTIMIZATION.md)与[优化记录](recipes/INDEX.md)，将验证通过的路径交付为独立目标引擎、提交为成熟推理引擎的上游 PR，或接入自定义运行时。
 
-以 Inkling-2-Mini 为例，[词表筛选](recipes/certified-quantized-screen-for-exact-argmax.md)把每次验证中输出层的耗时从 1,092.5 微秒降到 510.5 微秒，六个请求合计却只省了 2.30 秒。首次测试的首 token 延迟还超出了限制。[ApxInf 迁移指南](docs/PORT-AN-OPTIMIZATION.md)解释了团队如何复测，以及移植后还要检查什么。
+以 Inkling-2-Mini 为例，[词表筛选](recipes/certified-quantized-screen-for-exact-argmax.md)把每次验证中输出层的耗时从 1,092.5 微秒降到 510.5 微秒，六个请求合计却只省了 2.30 秒。首次测试的首 token 延迟还超出了限制。[跨引擎移植指南](docs/PORT-AN-OPTIMIZATION.md)解释了团队如何复测，以及移植后还要检查什么。
+
+### 从沙盒到生产引擎（ApxInf 反哺实践）
+
+在 EvoEngine 沙盒中发现并验证的优化路径，已多次以 PR 或原生实现形式反哺到 ApxInf 等成熟引擎：
+
+| 模型 | 上游交付 | 实测亮点 |
+|---|---|---|
+| Qwen4-35B-A3B-FP8 | [ApxInf PR #283](https://github.com/infinigence/ApxInf/pull/283) | M5 Ultra 单路解码峰值 **214.4 tok/s**（`q4_ultra`，1K 输入） |
+| Inkling-2-Mini | [ApxInf PR #284](https://github.com/infinigence/ApxInf/pull/284) | M5 Ultra 单路解码峰值 **355.9 tok/s**（稠密层 Q8，OpenCode；含带界量化 argmax 筛选） |
+| MiniMax-H3 | [ApxInf PR #290](https://github.com/infinigence/ApxInf/pull/290) | Metal 移植版生成的 601 帧画面与 8 条解码音轨全部匹配参考输出 |
+| Clef-Flash 9B | [`apxinf-metal`](https://github.com/qhy991/apxinf-metal) · [`apxinf-mario-demo`](https://github.com/qhy991/apxinf-mario-demo) | M1 Pro 单请求延迟 **2458 ms → 1446 ms**（**1.70×**，`gpu-ane-columns`） |
 
 ## 性能实测
 
@@ -86,6 +100,12 @@ Fast 样片通过了人工评审，但并非逐字节一致。
 另行测试的 [ApxInf Metal 移植版](https://github.com/infinigence/ApxInf/pull/290)生成的 601 帧画面和 8 条解码音轨均与参考输出一致。
 
 ## 支持的目标
+
+<p align="center">
+  <img src="docs/assets/evoengine-multibackend-delivery.png" width="100%" alt="解耦的多后端沙盒与任意交付模式：后端无关的控制面通过轻薄 CLI 契约驱动各硬件独立沙盒，每个沙盒的验证结果都可交付为独立引擎、上游推理引擎 PR（ApxInf、vLLM、SGLang）或自定义运行时。">
+</p>
+
+各硬件沙盒通过轻薄的 CLI 契约彼此解耦，互不引入依赖；任意硬件沙盒的验证结果均可按需交付为独立引擎、上游推理引擎 PR 或自定义运行时。其他加速器可沿同一契约扩展，目前 `main` 分支上已验证的目标如下：
 
 | 模型 | 类型 | 设备 | 边缘 | 源码 | 启动配置 |
 |---|---|---|:-:|---|---|
