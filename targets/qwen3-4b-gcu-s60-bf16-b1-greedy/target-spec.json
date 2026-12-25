@@ -19,10 +19,19 @@
     "required_native_swiglu": false
   },
   "common_runtime_files": [
+    "enginetailor/__init__.py",
+    "enginetailor/backends/__init__.py",
+    "enginetailor/backends/attention.py",
+    "enginetailor/backends/fp8_gemm.py",
+    "enginetailor/backends/gemm.py",
+    "enginetailor/backends/mlp.py",
+    "enginetailor/backends/norm.py",
+    "enginetailor/backends/rope.py",
     "enginetailor/checkpoint.py",
     "enginetailor/engine_plan.py",
     "enginetailor/harness.py",
     "enginetailor/kv_cache.py",
+    "enginetailor/models/__init__.py",
     "enginetailor/models/gcu/__init__.py",
     "enginetailor/models/gcu/family.py",
     "enginetailor/models/gcu/contracts.py",
@@ -33,7 +42,12 @@
     "enginetailor/models/gcu/gate.py",
     "enginetailor/models/gcu/bench.py",
     "enginetailor/models/gcu/check.py",
-    "enginetailor/ops/registry.py"
+    "enginetailor/models/qwen3/__init__.py",
+    "enginetailor/models/qwen3/model.py",
+    "enginetailor/ops/__init__.py",
+    "enginetailor/ops/registry.py",
+    "enginetailor/ops/rmsnorm.py",
+    "enginetailor/ops/rope.py"
   ],
   "overlay_files": [
     "targets/qwen3-4b-gcu-s60-bf16-b1-greedy/requirements.lock",

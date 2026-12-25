@@ -59,6 +59,14 @@ def test_resolve_snapshot_requires_explicit_model_dir(monkeypatch):
         snapshot.resolve_snapshot(None)
 
 
+def test_snapshot_manifest_matches_shared_mlx_format(tmp_path):
+    from enginetailor.models.mlx.snapshot import snapshot_manifest as mlx_manifest
+
+    (tmp_path / "config.json").write_text('{"model_type": "qwen3"}\n', encoding="utf-8")
+    (tmp_path / "tokenizer.json").write_text("{}\n", encoding="utf-8")
+    assert snapshot.snapshot_manifest(tmp_path) == mlx_manifest(tmp_path)
+
+
 def test_variant_registry_and_apply(monkeypatch):
     import os
     monkeypatch.delenv("PYTORCH_GCU_ALLOC_CONF", raising=False)

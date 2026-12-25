@@ -44,3 +44,24 @@ def test_gcu_delivery_inputs_tracked():
     for path in spec["common_runtime_files"] + spec["overlay_files"] + spec["delivery"]["tools"]:
         assert (ROOT / path).is_file(), path
     assert spec["delivery"]["validators"]["check"] == "CHECK_JSON "
+
+
+def test_gcu_preflight_parses_probe_and_sets_visible_device(monkeypatch):
+    from types import SimpleNamespace
+
+    target = _target(monkeypatch)
+    monkeypatch.delenv("ENFLAME_VISIBLE_DEVICES", raising=False)
+    seen = {}
+
+    def fake_run(argv, env=None, capture=False):
+        seen["env"] = env
+        return SimpleNamespace(stdout='ENGINETAILOR_DEVICE={"count": 1}\n')
+
+    gcu.preflight(target, "python", fake_run)
+    assert seen["env"]["ENFLAME_VISIBLE_DEVICES"] == "0"
+
+    def bad_run(argv, env=None, capture=False):
+        return SimpleNamespace(stdout='ENGINETAILOR_DEVICE={"count": 2}\n')
+
+    with pytest.raises(repro.ReproductionError, match="device count mismatch"):
+        gcu.preflight(target, "python", bad_run)

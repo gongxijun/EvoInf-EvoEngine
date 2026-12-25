@@ -1,4 +1,5 @@
 """Enflame GCU launch wiring; hardware qualification remains a campaign gate."""
+import json
 import os
 
 from orchestrate.experiment_target import device_run, resolve_hf
@@ -29,13 +30,16 @@ def resolve_model(target, python, offline, run):
 
 def preflight(target, python, run):
     from orchestrate.reproduce_campaign import ReproductionError
+    probe_env = None
+    if target.experiment["resources"]["mode"] == "lock" and "ENFLAME_VISIBLE_DEVICES" not in os.environ:
+        probe_env = {**os.environ, "ENFLAME_VISIBLE_DEVICES": str(target.gpu_index)}
     output = device_run(target, [str(python), "-c", (
         "import json, torch, torch_gcu; "
         "assert torch.gcu.is_available(), 'GCU unavailable'; "
         "count = torch.gcu.device_count(); "
         "assert count == 1, 'one admitted GCU required'; "
         "print('ENGINETAILOR_DEVICE=' + json.dumps({'count': count}))"
-    )], run=run, capture=True).stdout
+    )], run=run, env=probe_env, capture=True).stdout
     rows = [line.removeprefix("ENGINETAILOR_DEVICE=") for line in output.splitlines()
             if line.startswith("ENGINETAILOR_DEVICE=")]
     if len(rows) != 1:

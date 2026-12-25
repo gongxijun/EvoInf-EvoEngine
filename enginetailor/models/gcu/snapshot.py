@@ -32,15 +32,23 @@ def _file_sha256(path: Path) -> str:
 
 
 def snapshot_manifest(path: Path) -> tuple[str, tuple[tuple[str, int, str], ...]]:
-    files = _snapshot_files(path)
+    root = path.resolve()
+    entries = tuple(
+        (item.name, item.stat().st_size, _file_sha256(item))
+        for item in _snapshot_files(root)
+    )
     digest = hashlib.sha256()
-    entries: list[tuple[str, int, str]] = []
-    for item in files:
-        size = item.stat().st_size
-        sha = _file_sha256(item)
-        entries.append((item.name, size, sha))
-        digest.update(f"{item.name}:{size}:{sha}\n".encode("utf-8"))
-    return digest.hexdigest(), tuple(entries)
+    digest.update(f"enginetailor-model-manifest:{SNAPSHOT_MANIFEST_ALGORITHM}\n".encode())
+    for name, size, content_hash in entries:
+        digest.update(
+            json.dumps(
+                [name, size, content_hash],
+                ensure_ascii=True,
+                separators=(",", ":"),
+            ).encode()
+        )
+        digest.update(b"\n")
+    return digest.hexdigest(), entries
 
 
 def _read_weight_dtypes(path: Path) -> tuple[tuple[str, int, int], ...]:

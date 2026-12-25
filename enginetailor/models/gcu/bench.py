@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 
 from enginetailor.models.gcu.contracts import GcuWorkload
 from enginetailor.models.gcu.snapshot import resolve_snapshot
@@ -37,6 +38,10 @@ def main() -> None:
         print(f"  variant-env {key}={value}")
     for line in runner.environment_manifest("gcu"):
         print(f"  {line}")
+
+    if not runner.available("gcu"):
+        print("precondition failed: torch.gcu is not available")
+        sys.exit(2)
 
     model, tok = runner.load_session(snapshot, "gcu")
     prompt_ids = list(tok.encode("Explain how a KV cache speeds up LLM decoding.").ids)
