@@ -21,12 +21,12 @@ RUNTIME = ROOT / "enginetailor/models/pi05/runtime.py"
 # Baseline: immutable dispatch HEAD 9cab589, AST digests (no Git needed in CI).
 EXPECTED = {
     "candidate": {
-        "_candidate_attn_impl": "968112814d8b891937a851d5c7ef88e88d9d44d674034ccfc0f30760f344e433",
-        "_denoise_compile_forward": "563474d51a4819ebb4b816e9cba73ad7b071cf22a98c11f5ca7413fa76da5f4a",
-        "_denoise_graph_forward": "bb360e3dbbda6f5ea9456bde761627071a3bcf0b9dd99b41d1563d952bfd0d0a",
-        "_embed_prefix_candidate": "e01bac5d818fc199324ffeed5aced31d6aceda0cb647cfe03335f48314ce4fe2",
-        "_embed_prefix_compiled": "f0e976fa1dd4a7256c67e4fd41da5c81ee3cffc0cb6ac7aa0d5917007bb9d3d9",
-        "forward_candidate": "765e1c41b22832fc198f04ae5860f541dbdd4ca4d3467efa8ee617e7431de050",
+        "_candidate_attn_impl": "1c50695048deccceaf69056c372a42631eb192952ccd69eccbb8366b4da43b51",
+        "_denoise_compile_forward": "d69d3545158d06ec3ebbb39e07625fa8fee6c1a317d1cfc85039f02e512eafdb",
+        "_denoise_graph_forward": "26112824f9ed85eecd5b9b57258ef02b01f2f66127d59ce294d7c48eb04de26f",
+        "_embed_prefix_candidate": "7bc25c64cb5068ab71cd3520090f8e81df882be5e936f9debc6e1c29b5ff5b05",
+        "_embed_prefix_compiled": "4096dd9b4aeb6ec68b5882894ed598425280c7d945e7c4500202da64f1226790",
+        "forward_candidate": "a4d20bb70ac7bfda0d3d6d3bac314dc2218f12860e1932b6f5a0025e12a9e404",
     },
     "frozen": {
         "Pi0Network._all_conds": "ee96db89bd982e5069878cc74d054390a47a2f32a4a9abfd5ab0a05e6377afb2",
@@ -82,9 +82,10 @@ def test_frozen_reference_and_candidate_body_parity():
     for name, expected in EXPECTED["candidate"].items():
         node = RestoreAmbient().visit(copy.deepcopy(candidate[name]))
         if name != "_candidate_attn_impl":
-            assert [a.arg for a in node.args.kwonlyargs] == ["_model"]
-            node.args.kwonlyargs = []
-            node.args.kw_defaults = []
+            # The runtime twin is the model shim plus a trailing _model kwarg.
+            assert node.args.kwonlyargs and node.args.kwonlyargs[-1].arg == "_model"
+            node.args.kwonlyargs = node.args.kwonlyargs[:-1]
+            node.args.kw_defaults = node.args.kw_defaults[:-1]
             entry = functions["Pi0Network." + name]
             assert ast.dump(entry.args) == ast.dump(node.args)
             assert [ast.dump(d) for d in entry.decorator_list] == [
@@ -219,7 +220,7 @@ def test_compile_graph_eager_order_and_context_cleanup(public_model):
     model, module, events, lm, ex = public_model
 
     def fail(name):
-        def call(*args):
+        def call(*args, **kwargs):
             events.append(name)
             raise RuntimeError(name)
 
@@ -237,8 +238,8 @@ def test_compile_graph_eager_order_and_context_cleanup(public_model):
         "graph",
         "L",
         "noise",
-        "custom-",
         "quant-",
+        "custom-",
     ]
     assert (
         lm._attn_implementation == "oracle-l" and ex._attn_implementation == "oracle-a"
@@ -249,13 +250,13 @@ def test_strict_compile_failure_restores_contexts(public_model, monkeypatch):
     model, module, events, lm, ex = public_model
     monkeypatch.setenv("ENGINETAILOR_PI05_COMPILE_STRICT", "1")
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         raise RuntimeError("compile failed")
 
     model._denoise_compile_forward = fail
     with pytest.raises(RuntimeError, match="compile failed"):
         model.forward_candidate(*inputs("cuda"))
-    assert events[-2:] == ["custom-", "quant-"]
+    assert events[-2:] == ["quant-", "custom-"]
     assert (
         lm._attn_implementation == "oracle-l" and ex._attn_implementation == "oracle-a"
     )
@@ -264,10 +265,10 @@ def test_strict_compile_failure_restores_contexts(public_model, monkeypatch):
 def test_successful_compile_precedes_graph_and_restores(public_model):
     model, module, events, lm, ex = public_model
     result = object()
-    model._denoise_compile_forward = lambda *a: result
-    model._denoise_graph_forward = lambda *a: pytest.fail("graph after compile success")
+    model._denoise_compile_forward = lambda *a, **k: result
+    model._denoise_graph_forward = lambda *a, **k: pytest.fail("graph after compile success")
     assert model.forward_candidate(*inputs("cuda")) is result
-    assert events == ["custom+", "calibrate", "quant+", "custom-", "quant-"]
+    assert events == ["custom+", "calibrate", "quant+", "quant-", "custom-"]
     assert (
         lm._attn_implementation == "oracle-l" and ex._attn_implementation == "oracle-a"
     )
@@ -285,7 +286,7 @@ def test_supplied_noise_does_not_sample(public_model):
 def test_graph_success_after_compile_failure(public_model):
     model, module, events, lm, ex = public_model
 
-    def fail(*args):
+    def fail(*args, **kwargs):
         events.append("compile")
         raise RuntimeError("unsupported")
 
@@ -299,8 +300,8 @@ def test_graph_success_after_compile_failure(public_model):
         "quant+",
         "compile",
         "graph",
-        "custom-",
         "quant-",
+        "custom-",
     ]
     assert (
         lm._attn_implementation == "oracle-l" and ex._attn_implementation == "oracle-a"

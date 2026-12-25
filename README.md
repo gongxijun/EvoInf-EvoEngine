@@ -4,7 +4,7 @@
   <img src="./assets/EvoEngine.svg" width="360" alt="EvoInf · EvoEngine" />
 </h1>
 
-<p><b>One model, one engine.</b></p>
+<p><b>One model, one engine — an agent-driven optimization foundry for inference runtimes.</b></p>
 
 <p>
 <a href="https://arxiv.org/abs/2611.37129"><img src="https://img.shields.io/badge/arXiv-2611.37129-b31b1b.svg" alt="arXiv:2611.37129"></a>
@@ -29,12 +29,16 @@
 
 </div>
 
-**EvoEngine helps coding agents optimize inference for a specific model, device, and workload.**
-An agent profiles the forward pass, cache operations, and generation loop in a
-small, complete engine. It tests one change at a time. An independent verifier
-checks the output against a fixed reference and times the whole request.
-You can run the optimized engine or [port the change](docs/PORT-AN-OPTIMIZATION.md)
-to your own runtime.
+**EvoEngine is an upstream optimization foundry for coding agents.**
+It isolates a single model, device, and workload inside a minimal complete engine
+sandbox so an agent can read the full forward pass, KV/state path, and generation
+loop without wrestling with a multi-backend serving monolith. An independent
+read-only verifier checks every change against a fixed reference and paired
+end-to-end timing. Verified optimizations can ship directly as a standalone
+target engine, be [contributed upstream as PRs](docs/PORT-AN-OPTIMIZATION.md) to
+mature open-source serving engines (such as [ApxInf](https://github.com/infinigence/ApxInf),
+vLLM, or SGLang), or be adapted into custom runtimes — using the minimal sandbox
+to tame agent exploration and mature engines to carry production serving.
 
 The [supported targets](#supported-targets) cover language generation, multimodal
 prediction, video and audio generation, robot control, and world simulation on
@@ -55,16 +59,18 @@ and the [recipe index](recipes/INDEX.md) for techniques to try on another target
 
 ## How it works
 
+<p align="center">
+  <img src="docs/assets/evoengine-foundry.png" width="100%" alt="EvoEngine Optimization Foundry: isolated target sandboxes feed Manager and Worker agents in Git worktrees; a read-only acceptance plane runs guard, correctness, negative control and independent rerun checks before admitting verified paths to standalone engines, upstream serving PRs (ApxInf, vLLM, SGLang), or custom runtimes, while curating verdicts into recipes/.">
+</p>
+
 <details>
-<summary>Why isolate a model before optimizing it?</summary>
+<summary>Original paper diagrams (sandbox rationale and control-plane flow)</summary>
 
 <img src="docs/assets/enginetailor-overview.png" width="100%" alt="A target engine keeps one model's full execution path together.">
 
-</details>
+<img src="docs/assets/enginetailor-architecture.png" width="100%" alt="The Manager Agent dispatches bounded tasks to fresh Worker Agents in isolated worktrees. Their changes queue for a protected acceptance plane that runs guard, correctness, rerun and admit in series, and returns ADMIT, REJECT or STOP. Verdicts are curated into a shared substrate of ledger, runnable variants and conditional recipes.">
 
-<p align="center">
-  <img src="docs/assets/enginetailor-architecture.png" width="100%" alt="The Manager Agent dispatches bounded tasks to fresh Worker Agents in isolated worktrees. Their changes queue for a protected acceptance plane that runs guard, correctness, rerun and admit in series, and returns ADMIT, REJECT or STOP. Verdicts are curated into a shared substrate of ledger, runnable variants and conditional recipes.">
-</p>
+</details>
 
 1. Set the workload, correctness checks, performance threshold and budget.
 2. The manager profiles the engine and assigns each bottleneck to a worker.
@@ -73,12 +79,28 @@ and the [recipe index](recipes/INDEX.md) for techniques to try on another target
    confirmed by independent paired measurements. Both must pass all checks.
 4. After a merge, workers rebase and repeat the checks. The project records
    which changes worked, which failed and under what conditions.
+5. Deliver the verified path as a standalone target engine, open an upstream PR
+   to a mature serving engine, or adapt it into a custom runtime using the
+   [porting guide](docs/PORT-AN-OPTIMIZATION.md) and curated [recipes](recipes/INDEX.md).
 
 For example, [screening the output vocabulary](recipes/certified-quantized-screen-for-exact-argmax.md)
 cut the output stage of Inkling-2-Mini’s verification pass from 1,092.5 to 510.5 µs, but saved
 only 2.30 s across six requests. The first run also exceeded the first-token
-latency limit. The [ApxInf porting guide](docs/PORT-AN-OPTIMIZATION.md)
+latency limit. The [porting guide](docs/PORT-AN-OPTIMIZATION.md)
 shows how the team retested the change and what to check in another engine.
+
+### From sandbox to production engines (ApxInf track record)
+
+Optimizations discovered and verified in EvoEngine sandboxes have been ported
+into mature serving and native runtimes, including upstream ApxInf PRs and the
+standalone Metal runtime:
+
+| Model | Upstream delivery | Verified highlight |
+|---|---|---|
+| Qwen4-35B-A3B-FP8 | [ApxInf PR #283](https://github.com/infinigence/ApxInf/pull/283) | Peaked at **214.4 tok/s** single-stream decode on M5 Ultra (`q4_ultra`, 1K prompt) |
+| Inkling-2-Mini | [ApxInf PR #284](https://github.com/infinigence/ApxInf/pull/284) | Peaked at **355.9 tok/s** single-stream decode on M5 Ultra (Q8 dense weights, OpenCode; includes certified argmax screen) |
+| MiniMax-H3 | [ApxInf PR #290](https://github.com/infinigence/ApxInf/pull/290) | Metal port matched all 601 reference frames and all 8 decoded audio tracks |
+| Clef-Flash 9B | [`apxinf-metal`](https://github.com/qhy991/apxinf-metal) · [`apxinf-mario-demo`](https://github.com/qhy991/apxinf-mario-demo) | M1 Pro decision latency **2458 ms → 1446 ms** (**1.70×**, `gpu-ane-columns`) |
 
 ## Benchmarks
 
@@ -104,13 +126,23 @@ matched all 601 reference frames and all 8 decoded audio tracks.
 
 ## Supported targets
 
+<p align="center">
+  <img src="docs/assets/evoengine-multibackend-delivery.png" width="100%" alt="Decoupled multi-backend sandboxes and any-to-any delivery: a backend-agnostic control plane drives isolated hardware sandboxes via a thin CLI contract, and any sandbox can deliver verified wins as a standalone engine, an upstream serving PR (ApxInf, vLLM, SGLang), or a custom native runtime.">
+</p>
+
+Each hardware sandbox stays decoupled behind the thin CLI contract so one
+backend's dependencies never leak into another. Any sandbox can deliver via
+standalone export, upstream serving PRs, or custom runtimes; additional
+accelerators plug in through the same contract, while currently qualified
+targets on `main` are listed below:
+
 | Model | Type | Device | Edge | Source | Launch configuration |
 |---|---|---|:-:|---|---|
 | Qwen3-4B | LLM | NVIDIA SM100 | | [`models/qwen3`](enginetailor/models/qwen3/) | [Broker config](targets/qwen3-4b-sm100-b1-bf16-pp4k8k-tg128/experiment.json) · [Single-GPU local config](targets/qwen3-4b-sm100-b1-bf16-pp4k8k-tg128/experiment-local.json) |
 | Llama-3.1-8B | LLM | NVIDIA SM100 | | [`models/llama`](enginetailor/models/llama/) | Source only |
 | Oasis-500M | World model | NVIDIA SM100 | | [`models/oasis`](enginetailor/models/oasis/) | Source only |
-| Qwen3.5-2B | LLM | RTX 5070 Laptop | ✓ | [`models/qwen35`](enginetailor/models/qwen35/) | Source only |
-| Pi0.5 | VLA | Jetson AGX Orin | ✓ | [`models/pi05`](enginetailor/models/pi05/) | Source only |
+| Qwen3.5-2B | LLM | RTX 5070 Laptop | ✓ | [`models/qwen35`](enginetailor/models/qwen35/) | [Case study](docs/cases/QWEN35-2B-RTX5070.md) |
+| Pi0.5 | VLA | Jetson AGX Orin | ✓ | [`models/pi05`](enginetailor/models/pi05/) | [Case study](docs/cases/PI05-ORIN.md) |
 | Wall-OSS-0.5 | VLA | Jetson AGX Thor | ✓ | [`models/walloss`](enginetailor/models/walloss/) | Source only |
 | Qwen3-0.6B | LLM | Apple M4 | ✓ | [`models/mlx`](enginetailor/models/mlx/) | [Apple silicon config](targets/qwen3-06b-m4-bf16/optimization-v2.json) |
 | MiniCPM5-2B | LLM (speculative) | Apple M4 | ✓ | [`models/minicpm`](enginetailor/models/minicpm/) | [M4 target](targets/minicpm5-2b-m4-bf16-agent-v1/) |

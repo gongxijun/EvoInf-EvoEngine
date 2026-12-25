@@ -1,5 +1,13 @@
 # Port an optimization to another engine
 
+EvoEngine works as an **upstream optimization foundry**: a minimal single-target
+sandbox makes it tractable for coding agents to explore, profile, and verify an
+end-to-end speedup, while mature open-source serving engines (such as
+[ApxInf](https://github.com/infinigence/ApxInf), SGLang, or vLLM) carry
+multi-backend maintenance, batching, and production serving. Once an
+optimization passes the sandbox gate, you can ship the standalone target or
+contribute the verified path back upstream as a PR.
+
 Start with a request that is slow in the engine you use. Find the same
 operation in EvoEngine, test one change in isolation, then measure that
 change again in your engine. A faster kernel may barely change request time.
@@ -51,7 +59,7 @@ executes that code. No match does not rule out a port in another language.
 
 | Engine | What exists here | What to verify in the destination |
 |---|---|---|
-| ApxInf | [Porting workflow](../skills/enginetailor2apxinf/SKILL.md) and [Inkling implementation under review](https://github.com/infinigence/ApxInf/pull/284) | Trace the Rust model into the Metal kernel. Compare tokens, fallback counts, memory and latency with the shortcut enabled and disabled. |
+| ApxInf | [Porting workflow](../skills/enginetailor2apxinf/SKILL.md), upstream PRs ([Qwen4-35B-A3B-FP8 #283](https://github.com/infinigence/ApxInf/pull/283), [Inkling-2-Mini #284](https://github.com/infinigence/ApxInf/pull/284), [MiniMax-H3 #290](https://github.com/infinigence/ApxInf/pull/290)), and [`apxinf-metal`](https://github.com/qhy991/apxinf-metal) | Trace the Rust model into the Metal kernel. Compare tokens, fallback counts, memory and latency with the shortcut enabled and disabled. |
 | SGLang | [Server lifecycle and correctness checks](SGLANG-E2E-OPTIMIZATION.md) | Confirm the server imported your build. Check whether the sampler needs all logits, then replay the same requests with a negative control and paired measurements. |
 | vLLM | [Decode and TTFT measurement script](../scripts/measure_vllm.py) | Identify the active runner and sampling path. Check output parity separately before comparing latency at the same concurrency. |
 
